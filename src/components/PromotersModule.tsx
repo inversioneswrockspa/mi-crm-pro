@@ -76,7 +76,9 @@ export const PromotersModule: React.FC<PromotersModuleProps> = ({
     return () => unsubscribe();
   }, [user]);
 
-  const promoters = propsPromoters || (user ? firestorePromoters : []);
+  const promoters = (propsPromoters !== undefined && (propsPromoters.length > 0 || localStorage.getItem('mi_crm_promoters_initialized')))
+    ? propsPromoters 
+    : (firestorePromoters.length > 0 || localStorage.getItem('mi_crm_promoters_initialized') ? firestorePromoters : DEFAULT_PROMOTERS);
 
   const [newPromoter, setNewPromoter] = useState({ name: '', phone: '', code: '' });
   const [editingPromoter, setEditingPromoter] = useState<Promoter | null>(null);
@@ -190,8 +192,20 @@ export const PromotersModule: React.FC<PromotersModuleProps> = ({
       ownerId: effectiveUid
     };
 
+    const updated = [...promoters, promoter];
+    setFirestorePromoters(updated);
+    if (onPromotersChange) {
+      onPromotersChange(updated);
+    }
+    localStorage.setItem('mi_crm_promoters', JSON.stringify(updated));
+    localStorage.setItem('mi_crm_promoters_initialized', 'true');
+
     if (effectiveUid) {
-      await setDoc(doc(db, "promoters", promoterId), removeUndefined(promoter));
+      try {
+        await setDoc(doc(db, "promoters", promoterId), removeUndefined(promoter));
+      } catch (err) {
+        console.error("Error guardando promotor en Firestore:", err);
+      }
     }
 
     setNewPromoter({ name: '', phone: '', code: '' });
@@ -201,11 +215,23 @@ export const PromotersModule: React.FC<PromotersModuleProps> = ({
   const handleSaveEditPromoter = async () => {
     if (!editingPromoter || !editingPromoter.name.trim()) return;
     const effectiveUid = localStorage.getItem('impersonatedUserId') || user?.uid || auth.currentUser?.uid;
+
+    const updated = promoters.map(p => p.id === editingPromoter.id ? editingPromoter : p);
+    setFirestorePromoters(updated);
+    if (onPromotersChange) {
+      onPromotersChange(updated);
+    }
+    localStorage.setItem('mi_crm_promoters', JSON.stringify(updated));
+
     if (effectiveUid) {
-      await setDoc(doc(db, "promoters", editingPromoter.id), removeUndefined({
-        ...editingPromoter,
-        ownerId: effectiveUid
-      }), { merge: true });
+      try {
+        await setDoc(doc(db, "promoters", editingPromoter.id), removeUndefined({
+          ...editingPromoter,
+          ownerId: editingPromoter.ownerId || effectiveUid
+        }), { merge: true });
+      } catch (err) {
+        console.error("Error al actualizar promotor en Firestore:", err);
+      }
     }
     setEditingPromoter(null);
   };
@@ -215,18 +241,53 @@ export const PromotersModule: React.FC<PromotersModuleProps> = ({
     if (!target) return;
     const nextStatus = target.status === 'inactive' ? 'active' : 'inactive';
     const effectiveUid = localStorage.getItem('impersonatedUserId') || user?.uid || auth.currentUser?.uid;
+
+    const updated = promoters.map(p => p.id === id ? { ...p, status: nextStatus } : p);
+    setFirestorePromoters(updated);
+    if (onPromotersChange) {
+      onPromotersChange(updated);
+    }
+    localStorage.setItem('mi_crm_promoters', JSON.stringify(updated));
+
     if (effectiveUid) {
-      await setDoc(doc(db, "promoters", id), { status: nextStatus }, { merge: true });
+      try {
+        await setDoc(doc(db, "promoters", id), removeUndefined({
+          ...target,
+          status: nextStatus,
+          ownerId: target.ownerId || effectiveUid
+        }), { merge: true });
+      } catch (err) {
+        console.error("Error cambiando estado de promotor en Firestore:", err);
+      }
     }
   };
 
   const handleDeletePromoter = async (id: string) => {
-    if (window.confirm("¿Seguro que deseas eliminar este promotor? Sus registros se conservarán en el historial.")) {
-      const effectiveUid = localStorage.getItem('impersonatedUserId') || user?.uid || auth.currentUser?.uid;
-      if (effectiveUid) {
+    const target = promoters.find(p => p.id === id);
+    const targetName = target?.name || 'este promotor';
+    if (!window.confirm(`¿Seguro que deseas eliminar a "${targetName}" de la red comercial? Sus registros se conservarán en el historial.`)) {
+      return;
+    }
+
+    // 1. Eliminar inmediatamente del estado local y de localStorage
+    const updated = promoters.filter(p => p.id !== id);
+    setFirestorePromoters(updated);
+    if (onPromotersChange) {
+      onPromotersChange(updated);
+    }
+    localStorage.setItem('mi_crm_promoters', JSON.stringify(updated));
+    localStorage.setItem('mi_crm_promoters_initialized', 'true');
+
+    // 2. Eliminar de Firestore si existe
+    const effectiveUid = localStorage.getItem('impersonatedUserId') || user?.uid || auth.currentUser?.uid;
+    if (effectiveUid) {
+      try {
         await deleteDoc(doc(db, "promoters", id));
+      } catch (err) {
+        console.error("Error eliminando promotor de Firestore:", err);
       }
     }
+    alert(`"${targetName}" eliminado correctamente de la red comercial.`);
   };
 
   const openPayoutModal = (promoter: Promoter) => {
@@ -240,27 +301,115 @@ export const PromotersModule: React.FC<PromotersModuleProps> = ({
     const effectiveUid = localStorage.getItem('impersonatedUserId') || user?.uid || auth.currentUser?.uid;
     const newPaidTotal = (payoutModalPromoter.totalPaid || 0) + payoutInputAmount;
 
+    // 1. Actualizar promotor en estado local y localStorage
+    const updatedPromoters = promoters.map(p =>
+      p.id === payoutModalPromoter.id ? { ...p, totalPaid: newPaidTotal } : p
+    );
+    setFirestorePromoters(updatedPromoters);
+    if (onPromotersChange) {
+      onPromotersChange(updatedPromoters);
+    }
+    localStorage.setItem('mi_crm_promoters', JSON.stringify(updatedPromoters));
+    localStorage.setItem('mi_crm_promoters_initialized', 'true');
+
+    // 2. Marcar cotizaciones pendientes de este promotor como saldadas hasta cubrir el monto pagado
+    let remainingPayout = payoutInputAmount;
+    const updatedPaidQuotes = { ...paidQuoteCommissions };
+    quoteCommissions.forEach(rec => {
+      const isPending = !updatedPaidQuotes[rec.id];
+      if (isPending && remainingPayout > 0) {
+        let commAmount = 0;
+        if (rec.promoterId === payoutModalPromoter.id) commAmount += rec.promoterAmount;
+        if (rec.closerId === payoutModalPromoter.id && rec.closerId !== rec.promoterId) commAmount += rec.closerAmount;
+        if (commAmount > 0 && remainingPayout >= commAmount) {
+          updatedPaidQuotes[rec.id] = true;
+          remainingPayout -= commAmount;
+        }
+      }
+    });
+    setPaidQuoteCommissions(updatedPaidQuotes);
+    localStorage.setItem('mi_crm_paid_quote_commissions', JSON.stringify(updatedPaidQuotes));
+
+    // 3. Persistir promotor en Firestore con todos los campos requeridos
     if (effectiveUid) {
-      await setDoc(doc(db, "promoters", payoutModalPromoter.id), {
-        totalPaid: newPaidTotal
-      }, { merge: true });
+      try {
+        await setDoc(doc(db, "promoters", payoutModalPromoter.id), removeUndefined({
+          ...payoutModalPromoter,
+          totalPaid: newPaidTotal,
+          ownerId: payoutModalPromoter.ownerId || effectiveUid
+        }), { merge: true });
+      } catch (err) {
+        console.error("Error al actualizar saldo en Firestore:", err);
+      }
     }
 
+    // 4. Registrar salida en Flujo de Caja
     if (onRegisterCashOutflow) {
       onRegisterCashOutflow(payoutInputAmount, `PAGO COMISIÓN: ${payoutModalPromoter.name.toUpperCase()} (${payoutModalPromoter.code})`);
     }
+
     setPayoutModalPromoter(null);
     setPayoutInputAmount(0);
-    alert(`¡Pago de comisión de $${payoutInputAmount.toLocaleString()} a ${payoutModalPromoter.name} registrado con éxito y deducido del Flujo de Caja!`);
+    alert(`¡Pago de comisión de $${payoutInputAmount.toLocaleString()} a ${payoutModalPromoter.name} saldado con éxito y descontado de su saldo pendiente!`);
   };
 
-  const markQuoteCommissionPaid = (quoteId: string, amount: number = 0, clientName: string = '') => {
-    setPaidQuoteCommissions(prev => ({
-      ...prev,
-      [quoteId]: true
-    }));
-    if (onRegisterCashOutflow && amount > 0) {
-      onRegisterCashOutflow(amount, `PAGO COMISIÓN CLIENTE ${clientName.toUpperCase()}`);
+  const toggleQuoteCommissionPaid = async (rec: CommissionRecord) => {
+    const isCurrentlyPaid = !!paidQuoteCommissions[rec.id];
+    const nextPaid = !isCurrentlyPaid;
+    const effectiveUid = localStorage.getItem('impersonatedUserId') || user?.uid || auth.currentUser?.uid;
+
+    // 1. Actualizar estado de comisiones por cotización
+    const updatedPaidQuotes = {
+      ...paidQuoteCommissions,
+      [rec.id]: nextPaid
+    };
+    setPaidQuoteCommissions(updatedPaidQuotes);
+    localStorage.setItem('mi_crm_paid_quote_commissions', JSON.stringify(updatedPaidQuotes));
+
+    // 2. Sumar o restar el monto de comisión del totalPaid de cada promotor involucrado
+    const updatedPromoters = promoters.map(p => {
+      let diff = 0;
+      if (rec.promoterId === p.id) {
+        diff += rec.promoterAmount;
+      }
+      if (rec.closerId === p.id && rec.closerId !== rec.promoterId) {
+        diff += rec.closerAmount;
+      }
+      if (diff > 0) {
+        const curPaid = p.totalPaid || 0;
+        const nextTotalPaid = nextPaid ? (curPaid + diff) : Math.max(0, curPaid - diff);
+        return { ...p, totalPaid: nextTotalPaid };
+      }
+      return p;
+    });
+
+    setFirestorePromoters(updatedPromoters);
+    if (onPromotersChange) {
+      onPromotersChange(updatedPromoters);
+    }
+    localStorage.setItem('mi_crm_promoters', JSON.stringify(updatedPromoters));
+    localStorage.setItem('mi_crm_promoters_initialized', 'true');
+
+    // 3. Persistir en Firestore para los promotores involucrados
+    if (effectiveUid) {
+      for (const p of updatedPromoters) {
+        if (p.id === rec.promoterId || p.id === rec.closerId) {
+          try {
+            await setDoc(doc(db, "promoters", p.id), removeUndefined({
+              ...p,
+              ownerId: p.ownerId || effectiveUid
+            }), { merge: true });
+          } catch (e) {
+            console.error("Error guardando liquidación de promotor en Firestore:", e);
+          }
+        }
+      }
+    }
+
+    // 4. Registrar en flujo de caja si se saldó la comisión
+    const totalAmount = rec.promoterAmount + rec.closerAmount;
+    if (nextPaid && onRegisterCashOutflow && totalAmount > 0) {
+      onRegisterCashOutflow(totalAmount, `PAGO COMISIÓN CLIENTE ${rec.clientName.toUpperCase()}`);
     }
   };
 
@@ -501,15 +650,24 @@ export const PromotersModule: React.FC<PromotersModuleProps> = ({
                     </td>
                     <td className="p-3.5 text-center">
                       {rec.promoterPaid ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-600 font-black text-[9px] uppercase bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-100">
-                          <CheckCircle2 size={12} /> Pagada
-                        </span>
+                        <div className="flex items-center justify-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 text-emerald-600 font-black text-[9px] uppercase bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-100">
+                            <CheckCircle2 size={12} /> Pagada
+                          </span>
+                          <button
+                            onClick={() => toggleQuoteCommissionPaid(rec)}
+                            title="Revertir a pendiente"
+                            className="text-slate-300 hover:text-amber-600 p-1 text-[9px] font-bold transition-colors"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
                       ) : (
                         <button
-                          onClick={() => markQuoteCommissionPaid(rec.id, rec.promoterAmount + rec.closerAmount, rec.clientName)}
-                          className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[9px] font-black uppercase tracking-wider transition-all shadow-xs active:scale-95"
+                          onClick={() => toggleQuoteCommissionPaid(rec)}
+                          className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[9px] font-black uppercase tracking-wider transition-all shadow-xs active:scale-95 flex items-center gap-1 mx-auto"
                         >
-                          Marcar Pagada
+                          <DollarSign size={11} /> Saldar (${(rec.promoterAmount + rec.closerAmount).toLocaleString()})
                         </button>
                       )}
                     </td>

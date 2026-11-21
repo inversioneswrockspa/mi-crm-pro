@@ -1071,6 +1071,33 @@ export default function App() {
     return () => unsubscribe();
   }, [user, activeTab]);
 
+  // Promoters Firestore Listener
+  useEffect(() => {
+    if (!user) return;
+    const effectiveUid = localStorage.getItem('impersonatedUserId') || user.uid;
+
+    const q = query(
+      collection(db, "promoters"),
+      where("ownerId", "==", effectiveUid)
+    );
+
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const fetched = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      }));
+      const isInit = localStorage.getItem('mi_crm_promoters_initialized');
+      if (fetched.length > 0 || isInit) {
+        setPromoters(fetched);
+        localStorage.setItem('mi_crm_promoters', JSON.stringify(fetched));
+        localStorage.setItem('mi_crm_promoters_initialized', 'true');
+      }
+    }, (error) => {
+      console.warn("Firestore promoters listener warning:", error);
+    });
+
+    return () => unsubscribe();
+  }, [user]);
 
   const filteredPurchases = useMemo(() => {
     if (!deferredPurchaseSearchTerm) return purchaseRecords;
@@ -2146,11 +2173,13 @@ export default function App() {
   const [showAiInput, setShowAiInput] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [showSpeechModal, setShowSpeechModal] = useState(false);
-  const [promoters, setPromoters] = useState(() => {
+  const [promoters, setPromoters] = useState<any[]>(() => {
     const saved = localStorage.getItem('mi_crm_promoters');
     if (saved) {
       try { return JSON.parse(saved); } catch (e) { console.error(e); }
     }
+    const isInit = localStorage.getItem('mi_crm_promoters_initialized');
+    if (isInit) return [];
     return DEFAULT_PROMOTERS;
   });
   const printRef = useRef<HTMLDivElement>(null);
@@ -4655,7 +4684,11 @@ export default function App() {
         <PromotersModule 
           previousQuotes={previousQuotes}
           promoters={promoters}
-          onPromotersChange={setPromoters}
+          onPromotersChange={(newPromoters) => {
+            setPromoters(newPromoters);
+            localStorage.setItem('mi_crm_promoters', JSON.stringify(newPromoters));
+            localStorage.setItem('mi_crm_promoters_initialized', 'true');
+          }}
           onRegisterCashOutflow={async (amount, concept) => {
             if (amount <= 0 || !user) return;
             const effectiveUid = localStorage.getItem('impersonatedUserId') || user.uid;
