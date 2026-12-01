@@ -32,6 +32,7 @@ import {
   BarChart,
   Bar
 } from 'recharts';
+import { MarketAnalysisPanel } from './MarketAnalysisPanel';
 
 interface DashboardProps {
   user: any;
@@ -53,6 +54,7 @@ interface DashboardProps {
   expenses?: any[];
   purchaseRecords?: any[];
   cashTransactions?: any[];
+  clients?: any[];
 }
 
 const Dashboard: React.FC<DashboardProps> = ({
@@ -74,7 +76,8 @@ const Dashboard: React.FC<DashboardProps> = ({
   shrinkages = [],
   expenses = [],
   purchaseRecords = [],
-  cashTransactions = []
+  cashTransactions = [],
+  clients = []
 }) => {
   const [chartTimeframe, setChartTimeframe] = React.useState<'daily'|'monthly'|'quarterly'|'semester'|'yearly'>('monthly');
 
@@ -897,6 +900,13 @@ const Dashboard: React.FC<DashboardProps> = ({
           })()}
         </motion.div>
       </div>
+
+      {/* ANÁLISIS DE MERCADO Q1-Q4 & EXPORTACIÓN EXCEL/PDF */}
+      <MarketAnalysisPanel
+        previousQuotes={previousQuotes}
+        clients={clients}
+        isConfirmedStatus={isConfirmedStatus}
+      />
 
       {/* RECENT ACTIVITY */}
       <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">

@@ -1,8 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { motion } from 'motion/react';
-import { Users, Search, Plus, Loader2, Save, Pencil, Trash2, Briefcase, Clock, Send, Sparkles, MessageSquare, Copy, Check, Share2, Zap, ShoppingBag } from 'lucide-react';
+import { Users, Search, Plus, Loader2, Save, Pencil, Trash2, Briefcase, Clock, Send, Sparkles, MessageSquare, Copy, Check, Share2, Zap, ShoppingBag, BarChart3 } from 'lucide-react';
 import { calcularPrecioAutomatico } from '../../logic/taxLogic';
 import { formatCLP } from '../../lib/utils';
+import { MarketAnalysisPanel } from '../MarketAnalysisPanel';
 
 interface CRMModuleProps {
   clients: any[];
@@ -52,6 +53,7 @@ export const CRMModule: React.FC<CRMModuleProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [customPriceInput, setCustomPriceInput] = useState<string>('');
   const [selectedDeliveryType, setSelectedDeliveryType] = useState<'full_1d' | 'local_3d' | 'import_7d' | 'bodega'>('full_1d');
+  const [showMarketAnalysis, setShowMarketAnalysis] = useState<boolean>(true);
 
   const selectedItem = useMemo(() => {
     if (!selectedCatalogId && catalog.length > 0) return catalog[0];
@@ -221,6 +223,16 @@ Quedamos atentos a tus datos para emitir la Factura y reservar tu unidad.`;
             />
           </div>
           <button 
+            onClick={() => setShowMarketAnalysis(prev => !prev)}
+            className={`px-5 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all shadow-md active:scale-95 ${
+              showMarketAnalysis
+                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                : 'bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100'
+            }`}
+          >
+            <BarChart3 size={16} /> {showMarketAnalysis ? 'Ocultar Análisis Q1–Q4' : 'Análisis Q1–Q4 / Excel'}
+          </button>
+          <button 
             onClick={() => {
               const addClientSection = document.getElementById('add-client-form');
               addClientSection?.scrollIntoView({ behavior: 'smooth' });
@@ -230,6 +242,17 @@ Quedamos atentos a tus datos para emitir la Factura y reservar tu unidad.`;
             <Plus size={16} /> Nuevo Cliente
           </button>
         </div>
+
+        {showMarketAnalysis && (
+          <div className="mb-8">
+            <MarketAnalysisPanel
+              previousQuotes={previousQuotes}
+              clients={clients}
+              isConfirmedStatus={isConfirmedStatus}
+              compact
+            />
+          </div>
+        )}
 
         {/* Add Client Form */}
         <div id="add-client-form" className="bg-slate-50 rounded-2xl p-6 border border-slate-200 mb-8 shadow-inner">

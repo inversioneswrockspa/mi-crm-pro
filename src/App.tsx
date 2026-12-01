@@ -2162,10 +2162,10 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (user && activeTab === 'crm') {
+    if (user && (activeTab === 'crm' || activeTab === 'dashboard' || viewMode === 'dashboard')) {
       fetchClients();
     }
-  }, [user, activeTab]);
+  }, [user, activeTab, viewMode]);
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [strategicAdvice, setStrategicAdvice] = useState<string | null>(null);
   const [isStrategicLoading, setIsStrategicLoading] = useState(false);
@@ -3345,6 +3345,7 @@ export default function App() {
           expenses={expenses}
           purchaseRecords={purchaseRecords}
           cashTransactions={cashTransactions}
+          clients={clients}
         />
         </Suspense>
       );
@@ -5263,7 +5264,10 @@ export default function App() {
                         <ShieldAlert size={10} /> Catálogo
                       </button>
                       <button 
-                        onClick={() => setActiveTab('crm')}
+                        onClick={() => {
+                          setActiveTab('crm');
+                          setViewMode('editor');
+                        }}
                         className={`shrink-0 px-2 py-1 text-[9px] font-black uppercase tracking-widest rounded-lg transition-all flex items-center gap-1.5 ${activeTab === 'crm' ? 'bg-white text-indigo-600 shadow-md' : 'text-slate-500 hover:text-slate-700'}`}
                       >
                         <Users size={10} /> CRM
