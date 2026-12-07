@@ -15,8 +15,21 @@ const COLLECTIONS_TO_EXPORT = [
   { name: 'promoters', sheet: 'Promotores' },
 ];
 
+const MAX_CELL_LENGTH = 32000;
+
+function sanitizeText(text: string): string {
+  if (text.startsWith('data:image/') || text.startsWith('data:application/')) {
+    return '[Imagen/Archivo base64 omitido]';
+  }
+  if (text.length > MAX_CELL_LENGTH) {
+    return text.slice(0, MAX_CELL_LENGTH) + '... [truncado]';
+  }
+  return text;
+}
+
 function formatValue(val: any): any {
   if (val === null || val === undefined) return '';
+  if (typeof val === 'string') return sanitizeText(val);
   if (val instanceof Timestamp) {
     return val.toDate().toISOString().replace('T', ' ').slice(0, 19);
   }
@@ -31,9 +44,9 @@ function formatValue(val: any): any {
   }
   if (Array.isArray(val) || typeof val === 'object') {
     try {
-      return JSON.stringify(val);
+      return sanitizeText(JSON.stringify(val));
     } catch {
-      return String(val);
+      return sanitizeText(String(val));
     }
   }
   return val;
