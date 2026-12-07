@@ -570,6 +570,13 @@ export const StockModule: React.FC<StockModuleProps> = ({
       };
     });
 
+    const catalogCostMap: Record<string, number> = {};
+    (catalog || []).forEach(c => {
+      if (c.name) {
+        catalogCostMap[c.name.trim().toLowerCase()] = c.unitCost || 0;
+      }
+    });
+
     soldQuotes.forEach(quote => {
       const qDate = resolveDate(quote.createdAt);
       const qTime = qDate.getTime();
@@ -584,31 +591,40 @@ export const StockModule: React.FC<StockModuleProps> = ({
         const prodName = (item.description || item.name || 'Producto sin nombre').trim();
         const qty = item.quantity || 0;
         const price = item.unitPrice || 0;
+        const unitCost = item.unitCost || catalogCostMap[prodName.toLowerCase()] || 0;
         const itemTotal = qty * price;
+        const itemCost = qty * unitCost;
+        const itemProfit = itemTotal - itemCost;
 
         pObj.unidades += qty;
         pObj.totalAmount += itemTotal;
+        pObj.totalCost = (pObj.totalCost || 0) + itemCost;
+        pObj.totalProfit = (pObj.totalProfit || 0) + itemProfit;
 
         if (!pObj.itemsMap[prodName]) {
-          pObj.itemsMap[prodName] = { name: prodName, qty: 0, total: 0 };
+          pObj.itemsMap[prodName] = { name: prodName, qty: 0, total: 0, cost: 0, profit: 0 };
         }
         pObj.itemsMap[prodName].qty += qty;
         pObj.itemsMap[prodName].total += itemTotal;
+        pObj.itemsMap[prodName].cost += itemCost;
+        pObj.itemsMap[prodName].profit += itemProfit;
       });
     });
 
     return periodKeys.map(p => {
       const pData = periodsMap[p.key];
-      const productsList = Object.values(pData.itemsMap).sort((a, b) => b.qty - a.qty);
+      const productsList = Object.values(pData.itemsMap).sort((a: any, b: any) => b.qty - a.qty);
       return {
         key: p.key,
         period: p.label,
         unidades: pData.unidades,
         totalAmount: pData.totalAmount,
+        totalCost: pData.totalCost || 0,
+        totalProfit: pData.totalProfit || 0,
         products: productsList
       };
     });
-  }, [previousQuotes, salesTimeframe, selectedYearFilter, isConfirmedStatus]);
+  }, [previousQuotes, catalog, salesTimeframe, selectedYearFilter, isConfirmedStatus]);
 
   // Periodo seleccionado para ver desglose detallado
   const activePeriodDetail = useMemo(() => {
@@ -1031,8 +1047,12 @@ export const StockModule: React.FC<StockModuleProps> = ({
                   <span className="text-[10px] font-black uppercase text-indigo-600 tracking-wider flex items-center gap-1.5">
                     📍 Desglose de Ventas: {activePeriodDetail.period}
                   </span>
-                  <p className="text-[9px] font-bold text-slate-500 mt-0.5">
-                    Total: <strong className="text-slate-900">{activePeriodDetail.unidades} u.</strong> ({formatCLP(activePeriodDetail.totalAmount)}) • <span className="text-indigo-600">{activePeriodDetail.products.length} ítems en total</span>
+                  <p className="text-[9px] font-bold text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span>Total: <strong className="text-slate-900">{activePeriodDetail.unidades} u.</strong></span>
+                    <span>• Venta: <strong className="text-slate-900">{formatCLP(activePeriodDetail.totalAmount)}</strong></span>
+                    <span>• Costo: <strong className="text-rose-600">{formatCLP(activePeriodDetail.totalCost || 0)}</strong></span>
+                    <span>• Utilidad: <strong className={(activePeriodDetail.totalProfit || 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'}>{formatCLP(activePeriodDetail.totalProfit || 0)}</strong></span>
+                    <span className="text-indigo-600">• {activePeriodDetail.products.length} ítems</span>
                   </p>
                 </div>
 
@@ -1080,6 +1100,12 @@ export const StockModule: React.FC<StockModuleProps> = ({
                           </span>
                           <span className="text-[9px] font-black text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">
                             {item.qty} u. ({formatCLP(item.total)})
+                          </span>
+                        </div>
+                        <div className="flex justify-between items-center mt-1 pt-1 border-t border-slate-100 text-[8px] font-bold">
+                          <span className="text-slate-400">Costo: <strong className="text-rose-600">{formatCLP(item.cost || 0)}</strong></span>
+                          <span className={(item.profit || 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'}>
+                            Utilidad: <strong>{formatCLP(item.profit || 0)}</strong>
                           </span>
                         </div>
                       </div>
