@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   TrendingUp, 
   ShoppingBag, 
@@ -14,8 +14,12 @@ import {
   Pencil,
   Trash2,
   ShieldAlert,
-  LogIn
+  LogIn,
+  Download,
+  Loader2
 } from 'lucide-react';
+import { toast } from 'sonner';
+import { exportAllCrmDataToExcel } from '../lib/exportAllToExcel';
 import { motion } from 'motion/react';
 import { 
   ResponsiveContainer, 
@@ -242,8 +246,33 @@ const Dashboard: React.FC<DashboardProps> = ({
     );
   }
 
+  const [isExporting, setIsExporting] = useState(false);
+
+  const handleExportAll = async () => {
+    setIsExporting(true);
+    try {
+      const { totalRecords, fileName } = await exportAllCrmDataToExcel();
+      toast.success(`Exportación lista: ${totalRecords} registros guardados en ${fileName}`);
+    } catch (error) {
+      console.error('Error exportando datos:', error);
+      toast.error(error instanceof Error ? error.message : 'Error al exportar los datos a Excel');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   return (
     <div className="space-y-3">
+      <div className="flex justify-end">
+        <button
+          onClick={handleExportAll}
+          disabled={isExporting}
+          className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-xl font-black uppercase text-[10px] tracking-widest transition-all shadow-sm active:scale-95 flex items-center gap-2 cursor-pointer"
+        >
+          {isExporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+          {isExporting ? 'Exportando...' : 'Exportar Todo (Excel)'}
+        </button>
+      </div>
       <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-3">
         {/* INGRESOS LÍQUIDOS */}
         <motion.div 
